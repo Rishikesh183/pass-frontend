@@ -1,282 +1,392 @@
-/* eslint-disable react-hooks/exhaustive-deps */
-/* eslint-disable no-unused-vars */
-import { React, useState, useEffect } from 'react';
-import { Button } from './ui/button';
-import { Eye, EyeOff, Save, Copy, Trash2 } from 'lucide-react';
-import { toast, Toaster } from 'react-hot-toast';
-import { query, where } from 'firebase/firestore';
-import { db } from '../firebase.config';
-import { collection, getDocs, addDoc, deleteDoc, doc } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, EyeOff, Plus, Search, Trash2, Wand2, KeyRound, Loader2 } from 'lucide-react';
+import { toast } from 'react-hot-toast';
+import { collection, getDocs, addDoc, deleteDoc, doc, query, where } from 'firebase/firestore';
 import { useUser } from '@clerk/clerk-react';
-import CryptoJS from "crypto-js";
+import CryptoJS from 'crypto-js';
+import { db } from '../firebase.config';
+import { Button } from './ui/button';
+import CopyButton from './CopyButton';
+import ConfirmDialog from './ConfirmDialog';
+import Landing from './Landing';
+
+const SECRET = import.meta.env.VITE_PASSWORD_SECRET_KEY || 'Rishi@183';
+const EMPTY_FORM = { site: '', username: '', password: '' };
+
+/** Turn what the user typed into a safe http(s) link, or null (blocks javascript: etc). */
+const toHref = (site) => {
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(site) ? site : `https://${site}`);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
+const displayHost = (site) => {
+  const href = toHref(site);
+  return href ? new URL(href).hostname.replace(/^www\./, '') : site;
+};
+
+const generatePassword = (length = 20) => {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*-_=+?';
+  const values = crypto.getRandomValues(new Uint32Array(length));
+  return Array.from(values, (v) => chars[v % chars.length]).join('');
+};
 
 const Manager = () => {
-  const { isSignedIn } = useUser();
+  const { isLoaded, isSignedIn, user } = useUser();
 
-  const { user } = useUser();
-  const [showPass, setShowPass] = useState(false);
-  const [form, setForm] = useState({ site: "", username: "", password: "" });
-  const [passwordArray, setPasswordArray] = useState([]);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [showFormPass, setShowFormPass] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [entries, setEntries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [revealed, setRevealed] = useState(() => new Set());
+  const [filter, setFilter] = useState('');
+  const [pendingDelete, setPendingDelete] = useState(null);
 
-  const getPassword = async () => {
+  const userId = user?.id;
+
+  const loadEntries = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
     try {
-      if (!user) return;
-
-      const passwordsRef = collection(db, 'passwords');
-      const q = query(passwordsRef, where('userId', '==', user.id));
-      const querySnapshot = await getDocs(q);
-
-      const passwords = querySnapshot.docs.map(docSnap => {
+      const q = query(collection(db, 'passwords'), where('userId', '==', userId));
+      const snapshot = await getDocs(q);
+      const list = snapshot.docs.map((docSnap) => {
         const data = docSnap.data();
-
-        // Decrypt password
-        const bytes = CryptoJS.AES.decrypt(
-          data.password,
-          import.meta.env.VITE_PASSWORD_SECRET_KEY || "Rishi@183"
-        );
-        const decryptedPassword = bytes.toString(CryptoJS.enc.Utf8);
-
-        return {
-          ...data,
-          password: decryptedPassword, // Replace encrypted with decrypted
-          id: docSnap.id,
-        };
+        const password = CryptoJS.AES.decrypt(data.password, SECRET).toString(CryptoJS.enc.Utf8);
+        return { ...data, password, id: docSnap.id };
       });
-
-      setPasswordArray(passwords);
+      list.sort((a, b) => displayHost(a.site).localeCompare(displayHost(b.site)));
+      setEntries(list);
     } catch (err) {
       console.error('Error fetching passwords:', err);
+      toast.error('Could not load your passwords. Please refresh.');
+    } finally {
+      setLoading(false);
     }
-  };
-
-
+  }, [userId]);
 
   useEffect(() => {
-    getPassword();
-  }, [isSignedIn]);
+    loadEntries();
+  }, [loadEntries]);
 
-  const savePassword = async () => {
-    if (!isSignedIn) {
-      toast.error('please Register before you save a password ', { duration: 2000, position: 'top-center' });
-    }
-    const { site, username, password } = form;
-    if (site && username && password) {
-      const encryptedPassword = CryptoJS.AES.encrypt(
-        password,
-        import.meta.env.VITE_PASSWORD_SECRET_KEY || "Rishi@183"
-      ).toString();
-      try {
-        await addDoc(collection(db, 'passwords'), {
-          site,
-          username,
-          password: encryptedPassword,
-          userId: user.id,
-        });
+  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
-        toast.success('Password saved!', { duration: 2000, position: 'top-center' });
-        setForm({ site: '', username: '', password: '' });
-        getPassword();
-      } catch (err) {
-        console.error('Error saving password:', err);
-      }
+  const handleGenerate = () => {
+    setForm((f) => ({ ...f, password: generatePassword() }));
+    setShowFormPass(true);
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const site = form.site.trim();
+    const username = form.username.trim();
+    const { password } = form;
+    if (!site || !username || !password) return; // native `required` already guards this
+
+    setSaving(true);
+    try {
+      await addDoc(collection(db, 'passwords'), {
+        site,
+        username,
+        password: CryptoJS.AES.encrypt(password, SECRET).toString(),
+        userId,
+      });
+      toast.success(`Saved login for ${displayHost(site)}`);
+      setForm(EMPTY_FORM);
+      setShowFormPass(false);
+      loadEntries();
+    } catch (err) {
+      console.error('Error saving password:', err);
+      toast.error('Could not save. Please try again.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const deletePassword = async (id) => {
-    const confirmDelete = confirm('Do you really want to delete this password?');
-    if (!confirmDelete) return;
+  const confirmDelete = useCallback(async () => {
+    const entry = pendingDelete;
+    if (!entry) return;
     try {
-      await deleteDoc(doc(db, 'passwords', id));
-      const newArr = passwordArray.filter(p => p.id !== id);
-      setPasswordArray(newArr);
-      toast.success('Password deleted successfully', {
-        duration: 2000,
-        position: 'top-center',
-      });
+      await deleteDoc(doc(db, 'passwords', entry.id));
+      setEntries((list) => list.filter((p) => p.id !== entry.id));
+      toast.success(`Deleted login for ${displayHost(entry.site)}`);
     } catch (err) {
       console.error('Error deleting password:', err);
+      toast.error('Could not delete. Please try again.');
     }
-  };
+  }, [pendingDelete]);
 
-  const handleFormChange = (e) => {
-    setForm({ ...form, [e.target.name]: e.target.value });
-  };
+  const closeDialog = useCallback(() => setPendingDelete(null), []);
 
-  const showPassword = () => {
-    setShowPass(!showPass);
-  };
-
-  const copyText = (text) => {
-    navigator.clipboard.writeText(text);
-    toast.success("Copied to clipboard!", {
-      duration: 2000,
-      position: "top-center",
+  const toggleReveal = (id) =>
+    setRevealed((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
     });
-  };
+
+  const visible = useMemo(() => {
+    const term = filter.trim().toLowerCase();
+    if (!term) return entries;
+    return entries.filter(
+      (p) => p.site.toLowerCase().includes(term) || p.username.toLowerCase().includes(term)
+    );
+  }, [entries, filter]);
+
+  if (!isLoaded) {
+    return (
+      <main className="grid flex-1 place-items-center text-muted">
+        <Loader2 className="animate-spin" aria-hidden="true" />
+        <span className="sr-only">Loading…</span>
+      </main>
+    );
+  }
+
+  if (!isSignedIn) return <Landing />;
 
   return (
-    <>
-      <Toaster />
-      <div className="inset-0 -z-10 h-full w-full items-center [background:radial-gradient(125%_125%_at_50%_10%,#000_40%,#63e_100%)] min-h-screen">
-        
-        <div className="container mx-auto px-2 sm:px-4 py-4 sm:py-8 max-w-4xl">
-          <h1 className="text-white font-bold text-xl sm:text-2xl md:text-3xl mb-4 sm:mb-6 text-center sm:text-left">Save Your Passwords</h1>
-          <div className="bg-gray-800 bg-opacity-50 rounded-lg p-3 sm:p-6 mb-4 sm:mb-8">
-            <div className="flex flex-col space-y-3 sm:space-y-4">
+    <main className="container flex-1 py-8 sm:py-12">
+      <header className="mb-8">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+          Welcome back{user?.firstName ? `, ${user.firstName}` : ''}
+        </h1>
+        <p className="mt-1 text-muted">Add a login below, then copy it whenever you need it.</p>
+      </header>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start">
+        {/* ---------- Add form ---------- */}
+        <section className="card p-5 sm:p-6 lg:sticky lg:top-24" aria-labelledby="add-title">
+          <h2 id="add-title" className="mb-5 flex items-center gap-2 text-lg font-semibold">
+            <Plus size={18} aria-hidden="true" className="text-primary" /> Add a login
+          </h2>
+
+          <form onSubmit={handleSubmit} aria-labelledby="add-title" className="space-y-5" autoComplete="off">
+            <div>
+              <label htmlFor="site" className="field-label">Website</label>
               <input
-                onChange={handleFormChange}
-                value={form.site}
+                id="site"
                 name="site"
-                placeholder="Enter Website URL"
-                className="rounded-full p-2 px-4 border border-orange-500 h-9 sm:h-10 text-black w-full"
+                className="field-input"
                 type="text"
+                inputMode="url"
+                placeholder="github.com"
+                value={form.site}
+                onChange={handleChange}
+                required
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
               />
+            </div>
 
-              <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
-                <input
-                  onChange={handleFormChange}
-                  name="username"
-                  value={form.username}
-                  placeholder="Enter Username"
-                  className="rounded-full p-2 px-4 border border-orange-500 h-9 sm:h-10 text-black w-full sm:w-1/2"
-                  type="text"
-                />
+            <div>
+              <label htmlFor="username" className="field-label">Username or email</label>
+              <input
+                id="username"
+                name="username"
+                className="field-input"
+                type="text"
+                value={form.username}
+                onChange={handleChange}
+                required
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
+              />
+            </div>
 
-                <div className="relative w-full sm:w-1/2">
-                  <input
-                    onChange={handleFormChange}
-                    name="password"
-                    value={form.password}
-                    placeholder="Enter Password"
-                    className="rounded-full p-2 px-4 border border-orange-500 h-9 sm:h-10 text-black w-full pr-10"
-                    type={showPass ? "text" : "password"}
-                  />
-                  <button
-                    onClick={showPassword}
-                    className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-700 cursor-pointer"
-                    aria-label={showPass ? "Hide password" : "Show password"}
-                  >
-                    {showPass ? <EyeOff size={16} className="sm:size-18" /> : <Eye size={16} className="sm:size-18" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex justify-center sm:justify-start">
-                <Button
-                  onClick={savePassword}
-                  className="gap-1 sm:gap-2 bg-orange-500 hover:bg-orange-600 text-sm sm:text-base py-1 sm:py-2"
-                  disabled={!form.site || !form.username || !form.password}
+            <div>
+              <div className="flex items-end justify-between">
+                <label htmlFor="password" className="field-label">Password</label>
+                <button
+                  type="button"
+                  onClick={handleGenerate}
+                  className="mb-1.5 inline-flex items-center gap-1 rounded-sm text-sm font-semibold text-primary hover:underline"
                 >
-                  Save Password
-                  <Save size={14} className="sm:size-16" />
-                </Button>
+                  <Wand2 size={14} aria-hidden="true" /> Generate
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  id="password"
+                  name="password"
+                  className="field-input pr-12 font-mono"
+                  type={showFormPass ? 'text' : 'password'}
+                  value={form.password}
+                  onChange={handleChange}
+                  required
+                  autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="done"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowFormPass((v) => !v)}
+                  className="icon-btn absolute inset-y-0 right-1 my-auto"
+                  aria-label="Show password"
+                  aria-pressed={showFormPass}
+                  aria-controls="password"
+                >
+                  {showFormPass ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                </button>
               </div>
             </div>
+
+            <Button type="submit" className="w-full" disabled={saving}>
+              {saving ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Plus aria-hidden="true" />}
+              {saving ? 'Saving…' : 'Save login'}
+            </Button>
+          </form>
+        </section>
+
+        {/* ---------- Vault ---------- */}
+        <section className="card p-2 sm:p-4" aria-labelledby="vault-title">
+          <div className="flex flex-col gap-3 px-3 pb-3 pt-3 sm:flex-row sm:items-center sm:justify-between sm:px-2 sm:pt-1">
+            <h2 id="vault-title" className="flex items-center gap-2 text-lg font-semibold">
+              Your vault
+              <span className="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">
+                {entries.length}
+              </span>
+            </h2>
+            {entries.length > 0 && (
+              <search className="relative sm:w-64">
+                <label htmlFor="vault-search" className="sr-only">Search saved logins</label>
+                <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+                <input
+                  id="vault-search"
+                  type="search"
+                  className="field-input pl-9"
+                  placeholder="Search…"
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </search>
+            )}
           </div>
 
-          <div className="bg-gray-800 bg-opacity-50 rounded-lg p-3 sm:p-6">
-            <h2 className="text-white text-lg sm:text-xl font-semibold mb-2 sm:mb-4">Your Passwords</h2>
-
-            {/* For larger screens */}
-            <div className="hidden sm:block overflow-x-auto">
-              <table className="w-full text-white border-collapse">
-                <thead className="bg-black bg-opacity-60">
+          {loading ? (
+            <p className="flex items-center justify-center gap-2 p-10 text-muted">
+              <Loader2 size={18} className="animate-spin" aria-hidden="true" /> Loading your vault…
+            </p>
+          ) : entries.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
+              <span className="grid size-12 place-items-center rounded-full bg-primary-soft text-primary" aria-hidden="true">
+                <KeyRound size={22} />
+              </span>
+              <p className="font-semibold">No logins saved yet</p>
+              <p className="max-w-xs text-sm text-muted">Use the form to add your first one. It&apos;s encrypted before it&apos;s saved.</p>
+            </div>
+          ) : visible.length === 0 ? (
+            <p className="p-10 text-center text-muted" role="status">
+              No logins match &ldquo;{filter}&rdquo;.
+            </p>
+          ) : (
+            <div className="vault-table-wrap" role="region" aria-labelledby="vault-title" tabIndex={0}>
+              <table className="vault-table">
+                <caption className="sr-only">Saved logins</caption>
+                <thead>
                   <tr>
-                    <th className="text-start p-2 sm:p-3 rounded-tl-lg">Website</th>
-                    <th className="text-start p-2 sm:p-3">Username</th>
-                    <th className="text-start p-2 sm:p-3">Password</th>
-                    <th className="text-center p-2 sm:p-3 rounded-tr-lg">Action</th>
+                    <th scope="col">Website</th>
+                    <th scope="col">Username</th>
+                    <th scope="col">Password</th>
+                    <th scope="col" className="col-actions"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {passwordArray.length > 0 ? (
-                    passwordArray.map((password, index) => (
-                      <tr key={index} className="border-b border-gray-700 hover:bg-gray-700">
-                        <td className="p-2 sm:p-3 break-all">
-                          <div className='flex gap-2 sm:gap-3 items-center'>
-                            <a href={password.site} target='_blank' rel="noopener noreferrer" className="truncate">{password.site}</a>
-                            <Copy className='hover:cursor-pointer' size={16} onClick={() => copyText(password.site)} />
+                  {visible.map((entry) => {
+                    const host = displayHost(entry.site);
+                    const href = toHref(entry.site);
+                    const isRevealed = revealed.has(entry.id);
+                    return (
+                      <tr key={entry.id}>
+                        <th scope="row" className="font-normal">
+                          <div className="flex min-w-0 items-center gap-3">
+                            <span
+                              className="grid size-9 shrink-0 place-items-center rounded-md bg-primary-soft text-sm font-bold uppercase text-primary"
+                              aria-hidden="true"
+                            >
+                              {host.charAt(0)}
+                            </span>
+                            {href ? (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="truncate font-semibold hover:underline"
+                                title={entry.site}
+                              >
+                                {host}
+                              </a>
+                            ) : (
+                              <span className="truncate font-semibold" title={entry.site}>{host}</span>
+                            )}
+                          </div>
+                        </th>
+                        <td data-label="Username">
+                          <div className="flex min-w-0 items-center gap-1">
+                            <span className="truncate" title={entry.username}>{entry.username}</span>
+                            <CopyButton text={entry.username} label={`Copy username for ${host}`} />
                           </div>
                         </td>
-                        <td className="p-2 sm:p-3 break-all">
-                          <div className='flex gap-2 sm:gap-3 items-center'>
-                            <span className="truncate">{password.username}</span>
-                            <Copy className='hover:cursor-pointer' size={16} onClick={() => copyText(password.username)} />
+                        <td data-label="Password">
+                          <div className="flex min-w-0 items-center gap-1">
+                            {isRevealed ? (
+                              <span className="truncate font-mono text-sm">{entry.password}</span>
+                            ) : (
+                              <>
+                                <span className="truncate tracking-widest text-muted" aria-hidden="true">••••••••</span>
+                                <span className="sr-only">Hidden</span>
+                              </>
+                            )}
+                            <button
+                              type="button"
+                              className="icon-btn shrink-0"
+                              onClick={() => toggleReveal(entry.id)}
+                              aria-pressed={isRevealed}
+                              aria-label={`Show password for ${host}`}
+                              title={isRevealed ? 'Hide password' : 'Show password'}
+                            >
+                              {isRevealed ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
+                            </button>
+                            <CopyButton text={entry.password} label={`Copy password for ${host}`} />
                           </div>
                         </td>
-                        <td className="p-2 sm:p-3 break-all">
-                          <span className="flex items-center gap-2">
-                            <span className="truncate">{showPass ? password.password : "••••••••"}</span>
-                            <Copy className='hover:cursor-pointer' size={16} onClick={() => copyText(password.password)} />
-                          </span>
-                        </td>
-                        <td className="p-2 sm:p-3 text-center">
+                        <td className="col-actions">
                           <button
-                            onClick={() => deletePassword(password.id)}
-                            className="text-red-500 hover:text-red-300"
-                            aria-label="Delete password"
+                            type="button"
+                            className="icon-btn"
+                            data-danger=""
+                            onClick={() => setPendingDelete(entry)}
+                            aria-label={`Delete login for ${host}`}
+                            title="Delete"
                           >
-                            <Trash2 size={16} />
+                            <Trash2 size={16} aria-hidden="true" />
                           </button>
                         </td>
                       </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={4} className="p-3 sm:p-4 text-center text-gray-400">No passwords saved yet</td>
-                    </tr>
-                  )}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-
-            {/* For mobile screens */}
-            <div className="sm:hidden">
-              {passwordArray.length > 0 ? (
-                <div className="space-y-3">
-                  {passwordArray.map((password, index) => (
-                    <div key={index} className="bg-gray-700 bg-opacity-50 rounded-lg p-3 space-y-2">
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-300 text-sm">Website:</span>
-                        <div className="flex items-center gap-2">
-                          <a href={password.site} target='_blank' rel="noopener noreferrer" className="text-white truncate max-w-32">{password.site}</a>
-                          <Copy className='hover:cursor-pointer' size={14} onClick={() => copyText(password.site)} />
-                        </div>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-300 text-sm">Username:</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-white truncate max-w-32">{password.username}</span>
-                          <Copy className='hover:cursor-pointer' size={14} onClick={() => copyText(password.username)} />
-                        </div>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-300 text-sm">Password:</span>
-                        <div className="flex items-center gap-2">
-                          <span className="text-white">{showPass ? password.password : "••••••••"}</span>
-                          <Copy className='hover:cursor-pointer' size={14} onClick={() => copyText(password.password)} />
-                        </div>
-                      </div>
-                      <div className="flex justify-end pt-1">
-                        <button
-                          onClick={() => deletePassword(password.id)}
-                          className="text-red-500 hover:text-red-300"
-                          aria-label="Delete password"
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="p-4 text-center text-gray-400">No passwords saved yet</div>
-              )}
-            </div>
-          </div>
-        </div>
+          )}
+        </section>
       </div>
-    </>
+
+      <ConfirmDialog entry={pendingDelete} onConfirm={confirmDelete} onClose={closeDialog} />
+    </main>
   );
 };
 

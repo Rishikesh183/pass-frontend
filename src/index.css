@@ -2,84 +2,285 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  :root {
-    --background: 0 0% 100%;
-    --foreground: 0 0% 3.9%;
+/* ---------- Design tokens: follow the OS light/dark preference ---------- */
+:root {
+  color-scheme: light dark;
 
-    --card: 0 0% 100%;
-    --card-foreground: 0 0% 3.9%;
- 
-    --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 3.9%;
- 
-    --primary: 0 0% 9%;
-    --primary-foreground: 0 0% 98%;
- 
-    --secondary: 0 0% 96.1%;
-    --secondary-foreground: 0 0% 9%;
- 
-    --muted: 0 0% 96.1%;
-    --muted-foreground: 0 0% 45.1%;
- 
-    --accent: 0 0% 96.1%;
-    --accent-foreground: 0 0% 9%;
- 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
+  --bg: light-dark(#f6f6fb, #0b0b12);
+  --surface: light-dark(#ffffff, #14141f);
+  --surface-2: light-dark(#efeff6, #1d1d2b);
+  --fg: light-dark(#15151f, #ececf4);
+  --muted: light-dark(#585870, #a5a5bb);
+  --border: light-dark(#e0e0ea, #2a2a3c);
+  --border-strong: light-dark(#767686, #707088); /* >= 3:1 against surface, for input borders */
 
-    --border: 0 0% 89.8%;
-    --input: 0 0% 89.8%;
-    --ring: 0 0% 3.9%;
- 
-    --radius: 0.5rem;
-  }
- 
-  .dark {
-    --background: 0 0% 3.9%;
-    --foreground: 0 0% 98%;
- 
-    --card: 0 0% 3.9%;
-    --card-foreground: 0 0% 98%;
- 
-    --popover: 0 0% 3.9%;
-    --popover-foreground: 0 0% 98%;
- 
-    --primary: 0 0% 98%;
-    --primary-foreground: 0 0% 9%;
- 
-    --secondary: 0 0% 14.9%;
-    --secondary-foreground: 0 0% 98%;
- 
-    --muted: 0 0% 14.9%;
-    --muted-foreground: 0 0% 63.9%;
- 
-    --accent: 0 0% 14.9%;
-    --accent-foreground: 0 0% 98%;
- 
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 0 0% 98%;
- 
-    --border: 0 0% 14.9%;
-    --input: 0 0% 14.9%;
-    --ring: 0 0% 83.1%;
-  }
+  --primary: light-dark(#5b21b6, #a78bfa);
+  --primary-hover: light-dark(#4c1d95, #c4b5fd);
+  --primary-fg: light-dark(#ffffff, #15151f);
+  --primary-soft: light-dark(#ede9fe, #2a2045);
+
+  --danger: light-dark(#b91c1c, #f87171);
+  --danger-fg: light-dark(#ffffff, #15151f);
+
+  --ring: var(--primary);
+  --radius: 0.75rem;
+
+  accent-color: var(--primary);
+  scrollbar-color: light-dark(#9a9aae, #4a4a60) var(--bg);
 }
- 
+
 @layer base {
   * {
     @apply border-border;
   }
+
   body {
-    @apply bg-background text-foreground;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--primary-soft);
   }
 }
 
-@layer components{
-    .mycontainer{
-        @apply container px-40 py-16 mx-auto;
+@layer components {
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.12);
+  }
+
+  .field-label {
+    display: block;
+    font-size: 0.875rem;
+    font-weight: 600;
+    margin-block-end: 0.375rem;
+  }
+
+  .field-hint {
+    display: block;
+    font-size: 0.8125rem;
+    color: var(--muted);
+    margin-block-start: 0.375rem;
+  }
+
+  .field-input {
+    font: inherit;
+    font-size: max(1rem, 1em); /* never below 16px: avoids iOS zoom on focus */
+    inline-size: 100%;
+    min-block-size: 48px;
+    padding-inline: 0.875rem;
+    color: var(--fg);
+    background: var(--surface);
+    border: 1px solid var(--border-strong);
+    border-radius: calc(var(--radius) - 2px);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  .field-input::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+
+  .field-input:focus-visible {
+    outline: none;
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+  }
+
+  /* Only after the user has interacted, never on first paint */
+  .field-input:user-invalid {
+    border-color: var(--danger);
+  }
+
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    min-inline-size: 2.5rem;
+    min-block-size: 2.5rem;
+    border-radius: calc(var(--radius) - 4px);
+    color: var(--muted);
+    transition: background-color 0.15s, color 0.15s;
+  }
+
+  .icon-btn:hover {
+    background: var(--surface-2);
+    color: var(--fg);
+  }
+
+  .icon-btn[data-danger]:hover {
+    color: var(--danger);
+  }
+
+  @media (pointer: coarse) {
+    .icon-btn {
+      min-inline-size: 2.75rem;
+      min-block-size: 2.75rem;
     }
+  }
 }
 
+/* ---------- Copy feedback bubble (doubles as the live region) ---------- */
+.copy-tip {
+  position: absolute;
+  inset-block-end: calc(100% + 4px);
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--primary-fg);
+  background: var(--primary);
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
 
+.copy-tip:not(:empty) {
+  opacity: 1;
+}
 
+/* ---------- Vault table: real table on wide containers, cards when narrow ---------- */
+.vault-table-wrap {
+  container: vault / inline-size;
+  overflow-x: auto;
+}
+
+.vault-table {
+  inline-size: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+.vault-table th,
+.vault-table td {
+  padding: 0.625rem 0.75rem;
+  text-align: start;
+  vertical-align: middle;
+  border-block-end: 1px solid var(--border);
+}
+
+.vault-table thead th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.vault-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.vault-table tbody tr:hover > * {
+  background: var(--surface-2);
+}
+
+.vault-table .col-actions {
+  inline-size: 4rem;
+  text-align: end;
+}
+
+@container vault (width < 640px) {
+  .vault-table,
+  .vault-table thead,
+  .vault-table tbody,
+  .vault-table tr,
+  .vault-table th,
+  .vault-table td {
+    display: block;
+  }
+
+  .vault-table thead {
+    display: none;
+  }
+
+  .vault-table tbody tr {
+    position: relative;
+    padding: 0.5rem 0.25rem;
+    border-block-end: 1px solid var(--border);
+  }
+
+  .vault-table tbody tr:last-child {
+    border-block-end: 0;
+  }
+
+  .vault-table th,
+  .vault-table td,
+  .vault-table tbody tr:hover > * {
+    border: 0;
+    background: none;
+    padding-block: 0.25rem;
+  }
+
+  .vault-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  .vault-table .col-actions {
+    position: absolute;
+    inset-block-start: 0.5rem;
+    inset-inline-end: 0;
+    inline-size: auto;
+  }
+
+  .vault-table tbody th {
+    padding-inline-end: 3.5rem; /* room for the delete button */
+  }
+}
+
+/* ---------- Native modal dialog ---------- */
+.confirm-dialog {
+  inline-size: min(28rem, calc(100vw - 2rem));
+  padding: 1.5rem;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.35);
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background: rgb(10 10 20 / 0.55);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .copy-tip,
+  .icon-btn,
+  .field-input {
+    transition-duration: 0.15s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

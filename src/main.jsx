@@ -12,7 +12,11 @@ if (!PUBLISHABLE_KEY) {
 }
 
 createRoot(document.getElementById('root')).render(
-    <ClerkProvider publishableKey={PUBLISHABLE_KEY}>
+    <ClerkProvider
+        publishableKey={PUBLISHABLE_KEY}
+        afterSignOutUrl="/"
+        appearance={{ variables: { colorPrimary: '#5b21b6', borderRadius: '0.75rem' } }}
+    >
         <BrowserRouter>
             <App />
         </BrowserRouter>

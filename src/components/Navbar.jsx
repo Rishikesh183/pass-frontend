@@ -1,26 +1,27 @@
-import React from 'react'
-import { SignedIn, SignedOut, useUser, UserButton } from '@clerk/clerk-react';
+import { SignedIn, SignedOut, UserButton } from '@clerk/clerk-react';
 import { Link } from 'react-router-dom';
-const Navbar = () => {
-  const { isSignedIn } = useUser();
-  return (
-    <nav className='bg-black text-white flex justify-between p-8  items-center h-[7vh]'>
-      <div className="logo font-bold text-2xl"><Link to="/">Password Manager</Link></div>
-      <div className='md:block z-10'>
-        {isSignedIn ? (
-          <UserButton />
-        ) : (
-          <div className='flex gap-5'>
+import { ShieldCheck } from 'lucide-react';
+import { buttonVariants } from './ui/button';
 
-            <Link to="/sign-up">
-              <button className="pt-2 pb-2 px-4 hover:bg-[#29e622] hover:rounded-[10px] text-white cursor-pointer bg-gradient-to-r from-green-700 to-green-500" size="sm">Get Started</button>
-            </Link>
+const Navbar = () => (
+  <header className="sticky top-0 z-10 border-b border-border bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] backdrop-blur">
+    <nav className="container flex h-16 items-center justify-between" aria-label="Main">
+      <Link to="/" className="flex items-center gap-2 rounded-sm text-lg font-bold tracking-tight">
+        <ShieldCheck className="text-primary" size={24} aria-hidden="true" />
+        Password Manager
+      </Link>
 
-          </div>
-        )}
-      </div>
+      <SignedOut>
+        <div className="flex items-center gap-2">
+          <Link to="/sign-in" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>Sign in</Link>
+          <Link to="/sign-up" className={buttonVariants({ size: 'sm' })}>Get started</Link>
+        </div>
+      </SignedOut>
+      <SignedIn>
+        <UserButton />
+      </SignedIn>
     </nav>
-  )
-}
+  </header>
+);
 
-export default Navbar
+export default Navbar;
